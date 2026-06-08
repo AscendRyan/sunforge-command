@@ -18,6 +18,7 @@ export type RenderOptions = {
       }
     | undefined;
   readonly attackMove: boolean;
+  readonly timeMs: number;
 };
 
 const numberId = (value: number): number => value;
@@ -72,13 +73,13 @@ export class CanvasRenderer {
     const height = this.canvas.clientHeight;
     ctx.clearRect(0, 0, width, height);
     this.drawWorldBackdrop(width, height);
-    this.drawTerrain(world, options.camera, width, height);
-    this.drawOre(world, options.camera);
+    this.drawTerrain(world, options.camera, width, height, options.timeMs);
+    this.drawOre(world, options.camera, options.timeMs);
     this.drawProjectiles(world, options);
     this.drawEntities(world, options);
     this.drawPlacement(world, options);
     this.drawFog(world, options.localPlayer, options.camera, width, height);
-    this.drawTacticalOverlay(options.camera, width, height, options.attackMove);
+    this.drawTacticalOverlay(options.camera, width, height, options.attackMove, options.timeMs);
     this.drawMinimap(world, options.localPlayer, width, height);
   }
 
@@ -92,7 +93,13 @@ export class CanvasRenderer {
     ctx.fillRect(0, 0, width, height);
   }
 
-  private drawTerrain(world: World, camera: Camera, width: number, height: number): void {
+  private drawTerrain(
+    world: World,
+    camera: Camera,
+    width: number,
+    height: number,
+    timeMs: number
+  ): void {
     const ctx = this.context;
     const startX = Math.max(0, Math.floor(camera.x) - 1);
     const startY = Math.max(0, Math.floor(camera.y) - 1);
@@ -106,16 +113,18 @@ export class CanvasRenderer {
         const noise = hashTile(x, y);
         const tile = camera.tilePixels;
 
+        const wave = Math.sin(timeMs / 780 + x * 0.8 + y * 0.35) * 0.5 + 0.5;
+
         if (terrain === "water") {
           const water = ctx.createLinearGradient(screen.x, screen.y, screen.x + tile, screen.y + tile);
           water.addColorStop(0, "#123f52");
           water.addColorStop(1, "#0a2736");
           ctx.fillStyle = water;
           ctx.fillRect(screen.x, screen.y, tile, tile);
-          ctx.strokeStyle = "rgba(102, 228, 233, 0.12)";
+          ctx.strokeStyle = `rgba(102, 228, 233, ${0.1 + wave * 0.12})`;
           ctx.beginPath();
           ctx.moveTo(screen.x + tile * 0.15, screen.y + tile * (0.25 + noise * 0.25));
-          ctx.lineTo(screen.x + tile * 0.85, screen.y + tile * (0.35 + noise * 0.2));
+          ctx.lineTo(screen.x + tile * 0.85, screen.y + tile * (0.32 + noise * 0.2 + wave * 0.08));
           ctx.stroke();
         } else if (terrain === "cliff") {
           const cliff = ctx.createLinearGradient(screen.x, screen.y, screen.x, screen.y + tile);
@@ -148,7 +157,7 @@ export class CanvasRenderer {
     }
   }
 
-  private drawOre(world: World, camera: Camera): void {
+  private drawOre(world: World, camera: Camera, timeMs: number): void {
     const ctx = this.context;
     for (let index = 0; index < world.ore.length; index += 1) {
       const amount = world.ore[index]!;
@@ -161,7 +170,8 @@ export class CanvasRenderer {
       const tile = camera.tilePixels;
       const centerX = screen.x + tile / 2;
       const centerY = screen.y + tile / 2;
-      const glow = Math.max(0.12, Math.min(0.55, amount / 1600));
+      const pulse = Math.sin(timeMs / 620 + x * 0.7 + y * 0.45) * 0.5 + 0.5;
+      const glow = Math.max(0.12, Math.min(0.62, amount / 1600 + pulse * 0.08));
       const radius = Math.max(7, Math.min(tile * 0.55, amount / 52));
 
       const radial = ctx.createRadialGradient(centerX, centerY, 2, centerX, centerY, radius * 1.7);
@@ -174,7 +184,7 @@ export class CanvasRenderer {
 
       for (let shard = 0; shard < 3; shard += 1) {
         const offset = (hashTile(x + shard, y - shard) - 0.5) * tile * 0.34;
-        const height = radius * (0.55 + shard * 0.18);
+        const height = radius * (0.55 + shard * 0.18 + pulse * 0.06);
         ctx.fillStyle = shard === 0 ? "#ffc15a" : "#d9852e";
         ctx.beginPath();
         ctx.moveTo(centerX + offset, centerY - height * 0.72);
@@ -238,9 +248,9 @@ export class CanvasRenderer {
         y: (transform.y / TILE_SIZE - options.camera.y) * options.camera.tilePixels
       };
       if (building !== undefined) {
-        this.drawBuilding(world, options.camera, building.buildingId, building.topLeft, color);
+        this.drawBuilding(world, options.camera, building.buildingId, building.topLeft, color, options.timeMs);
       } else if (unit !== undefined) {
-        this.drawUnit(world, options.camera, id, unit.unitId, screen, color);
+        this.drawUnit(world, options.camera, id, unit.unitId, screen, color, options.timeMs);
       }
       this.drawHealthAndSelection(world, options, id, screen, building, selectedSet.has(numberId(id)), color);
     }
@@ -309,7 +319,8 @@ export class CanvasRenderer {
     camera: Camera,
     buildingId: string,
     topLeft: TilePoint,
-    color: string
+    color: string,
+    timeMs: number
   ): void {
     const ctx = this.context;
     const rule = world.ruleIndex.buildings[buildingId] as BuildingRule;
@@ -352,9 +363,10 @@ export class CanvasRenderer {
     ctx.closePath();
     ctx.fill();
 
+    const pulse = Math.sin(timeMs / 740 + topLeft.x * 0.37 + topLeft.y * 0.21) * 0.5 + 0.5;
     const accent = rule.kind === "power" || rule.kind === "super" ? "#ffd36b" : "#82f6df";
     ctx.shadowColor = accent;
-    ctx.shadowBlur = rule.kind === "super" ? 18 : 8;
+    ctx.shadowBlur = rule.kind === "super" ? 16 + pulse * 14 : 6 + pulse * 7;
     ctx.fillStyle = accent;
     if (rule.kind === "power") {
       ctx.beginPath();
@@ -365,7 +377,13 @@ export class CanvasRenderer {
       ctx.fillRect(screen.x + width * 0.22, screen.y + height * 0.42, width * 0.56, height * 0.12);
     } else if (rule.kind === "super") {
       ctx.beginPath();
-      ctx.arc(screen.x + width * 0.5, screen.y + height * 0.5, Math.min(width, height) * 0.24, 0, Math.PI * 2);
+      ctx.arc(
+        screen.x + width * 0.5,
+        screen.y + height * 0.5,
+        Math.min(width, height) * (0.2 + pulse * 0.06),
+        0,
+        Math.PI * 2
+      );
       ctx.strokeStyle = accent;
       ctx.lineWidth = 3;
       ctx.stroke();
@@ -388,13 +406,16 @@ export class CanvasRenderer {
     id: EntityId,
     unitId: string,
     screen: { readonly x: number; readonly y: number },
-    color: string
+    color: string,
+    timeMs: number
   ): void {
     const ctx = this.context;
     const rule = world.ruleIndex.units[unitId] as UnitRule;
     const radius = Math.max(8, Math.floor((rule.radiusSubunits / TILE_SIZE) * camera.tilePixels));
     const isHarvester = world.components.harvester[numberId(id)] !== undefined;
     const isVehicle = rule.armor === "lightVehicle" || rule.armor === "heavyVehicle";
+    const bob = Math.sin(timeMs / 260 + numberId(id) * 1.7) * (isVehicle ? 0.5 : 1.4);
+    const drawY = screen.y + bob;
 
     ctx.save();
     ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
@@ -410,37 +431,37 @@ export class CanvasRenderer {
     ctx.lineWidth = 1;
 
     if (isHarvester) {
-      this.roundRect(screen.x - radius * 1.05, screen.y - radius * 0.72, radius * 2.1, radius * 1.44, 4);
+      this.roundRect(screen.x - radius * 1.05, drawY - radius * 0.72, radius * 2.1, radius * 1.44, 4);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = "#ffc15a";
-      ctx.fillRect(screen.x - radius * 0.45, screen.y - radius * 0.25, radius * 0.9, radius * 0.5);
+      ctx.fillRect(screen.x - radius * 0.45, drawY - radius * 0.25, radius * 0.9, radius * 0.5);
       ctx.fillStyle = "rgba(255, 220, 116, 0.55)";
-      ctx.fillRect(screen.x - radius * 0.75, screen.y + radius * 0.35, radius * 1.5, 2);
+      ctx.fillRect(screen.x - radius * 0.75, drawY + radius * 0.35, radius * 1.5, 2);
     } else if (isVehicle) {
       ctx.beginPath();
-      ctx.moveTo(screen.x, screen.y - radius);
-      ctx.lineTo(screen.x + radius * 1.1, screen.y - radius * 0.15);
-      ctx.lineTo(screen.x + radius * 0.72, screen.y + radius * 0.82);
-      ctx.lineTo(screen.x - radius * 0.72, screen.y + radius * 0.82);
-      ctx.lineTo(screen.x - radius * 1.1, screen.y - radius * 0.15);
+      ctx.moveTo(screen.x, drawY - radius);
+      ctx.lineTo(screen.x + radius * 1.1, drawY - radius * 0.15);
+      ctx.lineTo(screen.x + radius * 0.72, drawY + radius * 0.82);
+      ctx.lineTo(screen.x - radius * 0.72, drawY + radius * 0.82);
+      ctx.lineTo(screen.x - radius * 1.1, drawY - radius * 0.15);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = "#101619";
-      ctx.fillRect(screen.x - radius * 0.72, screen.y + radius * 0.45, radius * 1.44, radius * 0.22);
+      ctx.fillRect(screen.x - radius * 0.72, drawY + radius * 0.45, radius * 1.44, radius * 0.22);
       ctx.fillStyle = "#cdeef3";
-      ctx.fillRect(screen.x - 2, screen.y - radius * 1.15, 4, radius * 1.05);
+      ctx.fillRect(screen.x - 2, drawY - radius * 1.15, 4, radius * 1.05);
     } else {
       ctx.beginPath();
-      ctx.arc(screen.x, screen.y, radius * 0.82, 0, Math.PI * 2);
+      ctx.arc(screen.x, drawY, radius * 0.82, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = "#101619";
-      ctx.fillRect(screen.x - radius * 0.18, screen.y - radius * 1.18, radius * 0.36, radius * 1.05);
+      ctx.fillRect(screen.x - radius * 0.18, drawY - radius * 1.18, radius * 0.36, radius * 1.05);
       ctx.fillStyle = "#e8fbff";
       ctx.beginPath();
-      ctx.arc(screen.x, screen.y - radius * 0.08, radius * 0.22, 0, Math.PI * 2);
+      ctx.arc(screen.x, drawY - radius * 0.08, radius * 0.22, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -448,7 +469,7 @@ export class CanvasRenderer {
     ctx.shadowBlur = 8;
     ctx.strokeStyle = rgba(color, 0.45);
     ctx.beginPath();
-    ctx.arc(screen.x, screen.y, radius + 4, 0.2, Math.PI * 1.45);
+    ctx.arc(screen.x, drawY, radius + 4, 0.2, Math.PI * 1.45);
     ctx.stroke();
     ctx.restore();
   }
@@ -508,7 +529,13 @@ export class CanvasRenderer {
     ctx.fillRect(0, 0, width, height);
   }
 
-  private drawTacticalOverlay(camera: Camera, width: number, height: number, attackMove: boolean): void {
+  private drawTacticalOverlay(
+    camera: Camera,
+    width: number,
+    height: number,
+    attackMove: boolean,
+    timeMs: number
+  ): void {
     const ctx = this.context;
     ctx.strokeStyle = "rgba(98, 242, 221, 0.06)";
     ctx.lineWidth = 1;
@@ -525,6 +552,12 @@ export class CanvasRenderer {
       ctx.stroke();
     }
 
+    ctx.fillStyle = "rgba(255, 255, 255, 0.018)";
+    const scanOffset = Math.floor((timeMs / 40) % 6);
+    for (let y = scanOffset; y < height; y += 6) {
+      ctx.fillRect(0, y, width, 1);
+    }
+
     if (!attackMove) {
       return;
     }
@@ -536,6 +569,13 @@ export class CanvasRenderer {
     ctx.fillStyle = "#ffd166";
     ctx.font = "700 12px Inter, system-ui";
     ctx.fillText("TARGETING MODE", 30, 38);
+
+    const ring = 13 + Math.sin(timeMs / 160) * 3;
+    ctx.strokeStyle = "rgba(255, 209, 102, 0.52)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(148, 33, ring, 0, Math.PI * 2);
+    ctx.stroke();
   }
 
   private drawMinimap(world: World, player: PlayerId, width: number, height: number): void {

@@ -24,6 +24,8 @@ Open the printed local URL, usually:
 http://localhost:5173
 ```
 
+The app now opens to a home screen where you can choose settings before starting a skirmish. Settings are also available in-game from the top command bar.
+
 Build the production client and server:
 
 ```bash
@@ -58,6 +60,10 @@ Other machines on the same LAN can open `http://HOST_IP:4173` and connect to the
 - 1..9: recall control group.
 - Shift + right click: queue waypoint.
 - Sidebar buttons: queue buildings/units, place ready structures, fire superweapons.
+
+## Visuals
+
+The current build includes a larger 64 x 44 map, animated water and ore fields, pulsing powered structures, unit idle motion, projectile glow, tactical scanlines, a modern command HUD, a settings screen, and a generated original command-table backdrop.
 
 ## Gameplay Loop
 

@@ -7,7 +7,7 @@ import { canPlaceBuilding, createWorld } from "../../src/sim/world";
 describe("building placement", () => {
   it("allows adjacent owned placement and rejects impassable terrain", () => {
     const world = createWorld({ rawMap: maps["basin-ridge"]!, rules, seed: 12 });
-    expect(canPlaceBuilding(world, playerId(0), "hf_solar", { x: 9, y: 5 })).toBe(true);
-    expect(canPlaceBuilding(world, playerId(0), "hf_solar", { x: 18, y: 1 })).toBe(false);
+    expect(canPlaceBuilding(world, playerId(0), "hf_solar", { x: 14, y: 8 })).toBe(true);
+    expect(canPlaceBuilding(world, playerId(0), "hf_solar", { x: 28, y: 1 })).toBe(false);
   });
 });

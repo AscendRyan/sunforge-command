@@ -9,7 +9,7 @@ import type { GameCommand, TilePoint } from "./shared/commands";
 import { DEFAULT_INPUT_DELAY_TICKS, MAP_ID, SIM_TICK_MS } from "./shared/constants";
 import type { EntityId, PlayerId } from "./shared/ids";
 import { commandSequence, entityId, playerId, tick } from "./shared/ids";
-import { planAiCommands } from "./sim/ai";
+import { planAiCommands, type AiDifficulty } from "./sim/ai";
 import {
   createWorld,
   findOwnedProducer,
@@ -29,31 +29,112 @@ if (app === null) {
 }
 
 app.innerHTML = `
-  <div class="shell">
+  <section class="home-screen" id="home-screen">
+    <div class="home-content">
+      <div class="home-kicker">Local-first deterministic RTS</div>
+      <h1>Sunforge Command</h1>
+      <p>Build a powered base, harvest ember ore, command original asymmetric factions, and break the enemy under fog of war.</p>
+      <div class="home-actions">
+        <button id="start-skirmish" type="button">Start Skirmish</button>
+        <button id="open-home-settings" type="button">Settings</button>
+      </div>
+      <div class="home-stats">
+        <span>64 x 44 tactical map</span>
+        <span>25 Hz lockstep sim</span>
+        <span>LAN-ready relay</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="shell is-hidden" id="game-shell">
     <div class="viewport">
       <canvas id="game"></canvas>
       <div class="topbar">
         <input id="lan-url" value="ws://localhost:8787" aria-label="LAN WebSocket URL" />
         <button id="lan-connect" type="button">Connect LAN</button>
+        <button id="open-game-settings" type="button">Settings</button>
         <button id="mute" type="button">Mute</button>
       </div>
     </div>
     <aside class="sidebar" id="sidebar"></aside>
   </div>
+
+  <section class="settings-screen is-hidden" id="settings-screen" aria-label="Settings">
+    <div class="settings-panel">
+      <div class="section-row">
+        <div>
+          <div class="home-kicker">Command Options</div>
+          <h2>Settings</h2>
+        </div>
+        <button id="close-settings" type="button">Close</button>
+      </div>
+      <label>
+        <span>AI Difficulty</span>
+        <select id="setting-difficulty">
+          <option value="easy">Easy</option>
+          <option value="normal" selected>Normal</option>
+          <option value="hard">Hard</option>
+        </select>
+      </label>
+      <label>
+        <span>Visual Scale</span>
+        <select id="setting-scale">
+          <option value="34">Strategic</option>
+          <option value="40" selected>High Detail</option>
+          <option value="46">Cinematic</option>
+        </select>
+      </label>
+      <label>
+        <span>Audio Volume</span>
+        <input id="setting-volume" type="range" min="0" max="100" value="18" />
+      </label>
+      <label class="check-row">
+        <input id="setting-muted" type="checkbox" />
+        <span>Mute placeholder audio</span>
+      </label>
+      <button id="restart-skirmish" type="button">Restart Skirmish</button>
+    </div>
+  </section>
 `;
 
+const gameShell = document.querySelector<HTMLElement>("#game-shell")!;
+const homeScreen = document.querySelector<HTMLElement>("#home-screen")!;
+const settingsScreen = document.querySelector<HTMLElement>("#settings-screen")!;
 const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
 const sidebar = document.querySelector<HTMLElement>("#sidebar")!;
 const lanUrl = document.querySelector<HTMLInputElement>("#lan-url")!;
 const lanConnect = document.querySelector<HTMLButtonElement>("#lan-connect")!;
 const muteButton = document.querySelector<HTMLButtonElement>("#mute")!;
+const startSkirmish = document.querySelector<HTMLButtonElement>("#start-skirmish")!;
+const openHomeSettings = document.querySelector<HTMLButtonElement>("#open-home-settings")!;
+const openGameSettings = document.querySelector<HTMLButtonElement>("#open-game-settings")!;
+const closeSettings = document.querySelector<HTMLButtonElement>("#close-settings")!;
+const restartSkirmish = document.querySelector<HTMLButtonElement>("#restart-skirmish")!;
+const difficultySelect = document.querySelector<HTMLSelectElement>("#setting-difficulty")!;
+const scaleSelect = document.querySelector<HTMLSelectElement>("#setting-scale")!;
+const volumeInput = document.querySelector<HTMLInputElement>("#setting-volume")!;
+const mutedInput = document.querySelector<HTMLInputElement>("#setting-muted")!;
 
 const localPlayer: PlayerId = playerId(0);
 const aiPlayer: PlayerId = playerId(1);
-const world: World = createWorld({ rawMap: maps[MAP_ID]!, rules, seed: 1_337_001 });
+let world: World = createWorld({ rawMap: maps[MAP_ID]!, rules, seed: 1_337_001 });
 const renderer = new CanvasRenderer(canvas);
 const camera = createCamera();
 const audio = new PlaceholderAudio();
+
+type GameSettings = {
+  difficulty: AiDifficulty;
+  tilePixels: number;
+  volume: number;
+  muted: boolean;
+};
+
+const settings: GameSettings = {
+  difficulty: "normal",
+  tilePixels: 40,
+  volume: 0.18,
+  muted: false
+};
 
 let commandBuffer: CommandEnvelope[] = [];
 let localSequence = 1;
@@ -69,9 +150,63 @@ let dragEnd: { readonly x: number; readonly y: number } | undefined;
 let sidebarDirty = true;
 let muted = false;
 let netClient: LockstepClient | undefined;
+let gameStarted = false;
 
 camera.x = 2;
 camera.y = 2;
+camera.tilePixels = settings.tilePixels;
+audio.setVolume(settings.volume);
+
+const applySettingsFromControls = (): void => {
+  settings.difficulty = difficultySelect.value as AiDifficulty;
+  settings.tilePixels = Number(scaleSelect.value);
+  settings.volume = Number(volumeInput.value) / 100;
+  settings.muted = mutedInput.checked;
+  camera.tilePixels = settings.tilePixels;
+  audio.setVolume(settings.volume);
+  audio.setMuted(settings.muted);
+  muted = settings.muted;
+  muteButton.textContent = muted ? "Unmute" : "Mute";
+};
+
+const resetGame = (): void => {
+  world = createWorld({ rawMap: maps[MAP_ID]!, rules, seed: 1_337_001 });
+  commandBuffer = [];
+  localSequence = 1;
+  aiSequence = 1_000_000;
+  selected = [];
+  controlGroups = {};
+  attackMoveMode = false;
+  placeMode = undefined;
+  superweaponEntity = undefined;
+  hoverTile = { x: 0, y: 0 };
+  dragStart = undefined;
+  dragEnd = undefined;
+  accumulator = 0;
+  camera.x = 2;
+  camera.y = 2;
+  camera.tilePixels = settings.tilePixels;
+  sidebarDirty = true;
+};
+
+const showSettings = (): void => {
+  settingsScreen.classList.remove("is-hidden");
+};
+
+const hideSettings = (): void => {
+  settingsScreen.classList.add("is-hidden");
+};
+
+const startGame = (): void => {
+  applySettingsFromControls();
+  resetGame();
+  gameStarted = true;
+  homeScreen.classList.add("is-hidden");
+  gameShell.classList.remove("is-hidden");
+  hideSettings();
+  renderer.resize();
+  updateSidebar();
+};
 
 const scheduleCommand = (command: GameCommand): void => {
   const envelope: CommandEnvelope = {
@@ -346,9 +481,33 @@ lanConnect.addEventListener("click", () => {
 
 muteButton.addEventListener("click", () => {
   muted = !muted;
+  settings.muted = muted;
+  mutedInput.checked = muted;
   audio.setMuted(muted);
   muteButton.textContent = muted ? "Unmute" : "Mute";
 });
+
+startSkirmish.addEventListener("click", startGame);
+openHomeSettings.addEventListener("click", showSettings);
+openGameSettings.addEventListener("click", showSettings);
+closeSettings.addEventListener("click", () => {
+  applySettingsFromControls();
+  hideSettings();
+});
+restartSkirmish.addEventListener("click", () => {
+  applySettingsFromControls();
+  resetGame();
+  gameStarted = true;
+  homeScreen.classList.add("is-hidden");
+  gameShell.classList.remove("is-hidden");
+  hideSettings();
+  renderer.resize();
+  updateSidebar();
+});
+difficultySelect.addEventListener("change", applySettingsFromControls);
+scaleSelect.addEventListener("change", applySettingsFromControls);
+volumeInput.addEventListener("input", applySettingsFromControls);
+mutedInput.addEventListener("change", applySettingsFromControls);
 
 const updateCamera = (dtMs: number): void => {
   const edge = 24;
@@ -403,7 +562,7 @@ const runSimTick = (): void => {
   const aiCommands = planAiCommands(
     world,
     aiPlayer,
-    "normal",
+    settings.difficulty,
     aiSequence,
     DEFAULT_INPUT_DELAY_TICKS
   );
@@ -426,6 +585,10 @@ let lastTime = performance.now();
 const frame = (now: number): void => {
   const dt = Math.min(100, now - lastTime);
   lastTime = now;
+  if (!gameStarted) {
+    requestAnimationFrame(frame);
+    return;
+  }
   accumulator += dt;
   updateCamera(dt);
 
@@ -443,7 +606,8 @@ const frame = (now: number): void => {
     selected,
     camera,
     placement: placeMode === undefined ? undefined : { buildingId: placeMode, tile: hoverTile },
-    attackMove: attackMoveMode || superweaponEntity !== undefined
+    attackMove: attackMoveMode || superweaponEntity !== undefined,
+    timeMs: now
   });
 
   if (dragStart !== undefined && dragEnd !== undefined) {

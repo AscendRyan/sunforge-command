@@ -9,7 +9,7 @@ export type Camera = {
 export const createCamera = (): Camera => ({
   x: 0,
   y: 0,
-  tilePixels: 32
+  tilePixels: 40
 });
 
 export const screenToTile = (camera: Camera, x: number, y: number): TilePoint => ({

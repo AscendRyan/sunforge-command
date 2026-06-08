@@ -69,7 +69,7 @@ export const findPath = (
   start: TilePoint,
   goal: TilePoint,
   blocker: PathBlocker,
-  maxIterations = 1200
+  maxIterations = 5000
 ): TilePoint[] => {
   if (!isInsideMap(map, start) || !isInsideMap(map, goal)) {
     return [];
