@@ -5,6 +5,7 @@ import { rules } from "./data/rules";
 import { LockstepClient } from "./net/lockstep";
 import { createCamera, screenToTile } from "./render/camera";
 import { CanvasRenderer } from "./render/canvasRenderer";
+import { ThreeTacticalScene } from "./render/threeTacticalScene";
 import type { GameCommand, TilePoint } from "./shared/commands";
 import { DEFAULT_INPUT_DELAY_TICKS, MAP_ID, SIM_TICK_MS } from "./shared/constants";
 import type { EntityId, PlayerId } from "./shared/ids";
@@ -30,6 +31,7 @@ if (app === null) {
 
 app.innerHTML = `
   <section class="home-screen" id="home-screen">
+    <canvas id="home-holo" class="home-holo"></canvas>
     <div class="home-content">
       <div class="home-kicker">Local-first deterministic RTS</div>
       <h1>Sunforge Command</h1>
@@ -48,6 +50,7 @@ app.innerHTML = `
 
   <div class="shell is-hidden" id="game-shell">
     <div class="viewport">
+      <canvas id="game-3d" class="holo-canvas"></canvas>
       <canvas id="game"></canvas>
       <div class="topbar">
         <input id="lan-url" value="ws://localhost:8787" aria-label="LAN WebSocket URL" />
@@ -68,31 +71,87 @@ app.innerHTML = `
         </div>
         <button id="close-settings" type="button">Close</button>
       </div>
-      <label>
-        <span>AI Difficulty</span>
-        <select id="setting-difficulty">
-          <option value="easy">Easy</option>
-          <option value="normal" selected>Normal</option>
-          <option value="hard">Hard</option>
-        </select>
-      </label>
-      <label>
-        <span>Visual Scale</span>
-        <select id="setting-scale">
-          <option value="34">Strategic</option>
-          <option value="40" selected>High Detail</option>
-          <option value="46">Cinematic</option>
-        </select>
-      </label>
-      <label>
-        <span>Audio Volume</span>
-        <input id="setting-volume" type="range" min="0" max="100" value="18" />
-      </label>
-      <label class="check-row">
-        <input id="setting-muted" type="checkbox" />
-        <span>Mute placeholder audio</span>
-      </label>
-      <button id="restart-skirmish" type="button">Restart Skirmish</button>
+      <div class="settings-tabs" role="tablist" aria-label="Settings pages">
+        <button id="settings-tab-gameplay" class="is-active" type="button">Gameplay</button>
+        <button id="settings-tab-manual" type="button">Manual</button>
+      </div>
+      <div id="settings-page-gameplay" class="settings-page">
+        <label>
+          <span>AI Difficulty</span>
+          <select id="setting-difficulty">
+            <option value="easy">Easy</option>
+            <option value="normal" selected>Normal</option>
+            <option value="hard">Hard</option>
+          </select>
+        </label>
+        <label>
+          <span>Visual Scale</span>
+          <select id="setting-scale">
+            <option value="34">Strategic</option>
+            <option value="40" selected>High Detail</option>
+            <option value="46">Cinematic</option>
+          </select>
+        </label>
+        <label>
+          <span>Audio Volume</span>
+          <input id="setting-volume" type="range" min="0" max="100" value="18" />
+        </label>
+        <label class="check-row">
+          <input id="setting-muted" type="checkbox" />
+          <span>Mute placeholder audio</span>
+        </label>
+        <button id="restart-skirmish" type="button">Restart Skirmish</button>
+      </div>
+      <div id="settings-page-manual" class="settings-page manual-page is-hidden">
+        <h3>Field Manual</h3>
+        <p><strong>Objective:</strong> destroy the enemy base while preserving your own economy, production, and power network. Sunforge Command is deterministic and command-driven: every action you issue becomes a scheduled command in the simulation.</p>
+        <h4>Quick Start</h4>
+        <ol>
+          <li>Press <strong>Start Skirmish</strong> from the home screen.</li>
+          <li>Use your starting harvester to generate credits automatically. Keep refineries alive and add more harvesters when you can.</li>
+          <li>Queue power, production, defenses, and tech from the right command panel.</li>
+          <li>Select units with click or drag-select, then right-click terrain to move or enemies to attack.</li>
+          <li>Build a vehicle force, scout through fog, charge a superweapon, and destroy all enemy structures.</li>
+        </ol>
+        <h4>Controls</h4>
+        <ul>
+          <li><strong>WASD / edge scroll:</strong> pan the battlefield camera.</li>
+          <li><strong>Left click:</strong> select a unit or structure.</li>
+          <li><strong>Drag left mouse:</strong> box-select owned mobile units.</li>
+          <li><strong>Double click:</strong> select all visible owned units or structures of the same type on screen.</li>
+          <li><strong>Right click terrain:</strong> move selected mobile units.</li>
+          <li><strong>Right click enemy:</strong> attack selected target.</li>
+          <li><strong>Shift + right click:</strong> queue a waypoint.</li>
+          <li><strong>A:</strong> enter attack-move targeting mode.</li>
+          <li><strong>S:</strong> stop selected units.</li>
+          <li><strong>Ctrl + 1-9:</strong> save a control group.</li>
+          <li><strong>1-9:</strong> recall a control group.</li>
+        </ul>
+        <h4>Economy</h4>
+        <p>Credits come from ember ore. Harvesters search for ore, mine until full, return to a refinery, deposit credits, and resume work. Ore fields deplete and slowly regrow. Protect harvesters first; a base without income loses the long game.</p>
+        <h4>Power</h4>
+        <p>Buildings either produce or consume power. Low power slows construction and production, stalls superweapon charging, and weakens your command network. Keep a power surplus before teching or placing heavy defenses.</p>
+        <h4>Building and Tech</h4>
+        <p>Structures must be placed near owned completed buildings and on buildable terrain. Refineries unlock harvesting scale, barracks/den structures train infantry, factories produce vehicles, and advanced structures unlock defenses and superweapons.</p>
+        <h4>Combat</h4>
+        <p>Damage is governed by an armor-versus-warhead matrix. Small arms punish infantry but struggle against heavy vehicles; explosive and thermal weapons perform better against structures and clustered targets. Use mixed armies instead of one-unit spam.</p>
+        <h4>Fog of War</h4>
+        <p>Black shroud is unexplored, darkened terrain is explored but not currently visible, and clear terrain is inside active vision. Enemy units under fog cannot be targeted directly. Scouts and forward structures increase your tactical awareness.</p>
+        <h4>Superweapons</h4>
+        <p>Each faction has a unique superweapon structure. It charges over time, pauses under low power, announces readiness, fires at a selected target, and then resets. Use offensive strikes to break production clusters or defensive utility to stabilize a losing fight.</p>
+        <h4>Settings</h4>
+        <ul>
+          <li><strong>AI Difficulty:</strong> adjusts AI planning cadence, queue pressure, wave timing, and aggressiveness.</li>
+          <li><strong>Visual Scale:</strong> changes tactical zoom density. Strategic shows more map; Cinematic enlarges units and structures.</li>
+          <li><strong>Audio Volume:</strong> controls placeholder SFX/announcer cues.</li>
+          <li><strong>Mute:</strong> disables all placeholder audio cues.</li>
+          <li><strong>Restart Skirmish:</strong> resets the match with the currently selected settings.</li>
+        </ul>
+        <h4>LAN Hosting</h4>
+        <p>Run <code>pnpm build</code> and <code>pnpm serve:lan</code>. Other machines on the same network can open the host URL and connect to the relay using the WebSocket address shown in the top command bar.</p>
+        <h4>Performance Notes</h4>
+        <p>The sim runs at a fixed 25 Hz and the presentation renders independently. The 3D layer is cosmetic and nondeterministic; it does not affect combat, economy, pathfinding, replay hashes, or multiplayer sync.</p>
+      </div>
     </div>
   </section>
 `;
@@ -100,7 +159,10 @@ app.innerHTML = `
 const gameShell = document.querySelector<HTMLElement>("#game-shell")!;
 const homeScreen = document.querySelector<HTMLElement>("#home-screen")!;
 const settingsScreen = document.querySelector<HTMLElement>("#settings-screen")!;
+const homeHoloCanvas = document.querySelector<HTMLCanvasElement>("#home-holo")!;
+const gameHoloCanvas = document.querySelector<HTMLCanvasElement>("#game-3d")!;
 const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
+const viewport = document.querySelector<HTMLElement>(".viewport")!;
 const sidebar = document.querySelector<HTMLElement>("#sidebar")!;
 const lanUrl = document.querySelector<HTMLInputElement>("#lan-url")!;
 const lanConnect = document.querySelector<HTMLButtonElement>("#lan-connect")!;
@@ -114,11 +176,17 @@ const difficultySelect = document.querySelector<HTMLSelectElement>("#setting-dif
 const scaleSelect = document.querySelector<HTMLSelectElement>("#setting-scale")!;
 const volumeInput = document.querySelector<HTMLInputElement>("#setting-volume")!;
 const mutedInput = document.querySelector<HTMLInputElement>("#setting-muted")!;
+const settingsTabGameplay = document.querySelector<HTMLButtonElement>("#settings-tab-gameplay")!;
+const settingsTabManual = document.querySelector<HTMLButtonElement>("#settings-tab-manual")!;
+const settingsPageGameplay = document.querySelector<HTMLElement>("#settings-page-gameplay")!;
+const settingsPageManual = document.querySelector<HTMLElement>("#settings-page-manual")!;
 
 const localPlayer: PlayerId = playerId(0);
 const aiPlayer: PlayerId = playerId(1);
 let world: World = createWorld({ rawMap: maps[MAP_ID]!, rules, seed: 1_337_001 });
 const renderer = new CanvasRenderer(canvas);
+const homeHoloScene = new ThreeTacticalScene(homeHoloCanvas);
+const gameHoloScene = new ThreeTacticalScene(gameHoloCanvas);
 const camera = createCamera();
 const audio = new PlaceholderAudio();
 
@@ -156,6 +224,8 @@ camera.x = 2;
 camera.y = 2;
 camera.tilePixels = settings.tilePixels;
 audio.setVolume(settings.volume);
+homeHoloScene.attachInteractiveSurface(homeScreen);
+gameHoloScene.attachInteractiveSurface(viewport);
 
 const applySettingsFromControls = (): void => {
   settings.difficulty = difficultySelect.value as AiDifficulty;
@@ -197,6 +267,14 @@ const hideSettings = (): void => {
   settingsScreen.classList.add("is-hidden");
 };
 
+const setSettingsPage = (page: "gameplay" | "manual"): void => {
+  const manual = page === "manual";
+  settingsTabGameplay.classList.toggle("is-active", !manual);
+  settingsTabManual.classList.toggle("is-active", manual);
+  settingsPageGameplay.classList.toggle("is-hidden", manual);
+  settingsPageManual.classList.toggle("is-hidden", !manual);
+};
+
 const startGame = (): void => {
   applySettingsFromControls();
   resetGame();
@@ -205,6 +283,7 @@ const startGame = (): void => {
   gameShell.classList.remove("is-hidden");
   hideSettings();
   renderer.resize();
+  gameHoloScene.resize();
   updateSidebar();
 };
 
@@ -490,6 +569,8 @@ muteButton.addEventListener("click", () => {
 startSkirmish.addEventListener("click", startGame);
 openHomeSettings.addEventListener("click", showSettings);
 openGameSettings.addEventListener("click", showSettings);
+settingsTabGameplay.addEventListener("click", () => setSettingsPage("gameplay"));
+settingsTabManual.addEventListener("click", () => setSettingsPage("manual"));
 closeSettings.addEventListener("click", () => {
   applySettingsFromControls();
   hideSettings();
@@ -502,6 +583,7 @@ restartSkirmish.addEventListener("click", () => {
   gameShell.classList.remove("is-hidden");
   hideSettings();
   renderer.resize();
+  gameHoloScene.resize();
   updateSidebar();
 });
 difficultySelect.addEventListener("change", applySettingsFromControls);
@@ -586,6 +668,7 @@ const frame = (now: number): void => {
   const dt = Math.min(100, now - lastTime);
   lastTime = now;
   if (!gameStarted) {
+    homeHoloScene.render(world, camera, [], now);
     requestAnimationFrame(frame);
     return;
   }
@@ -609,6 +692,7 @@ const frame = (now: number): void => {
     attackMove: attackMoveMode || superweaponEntity !== undefined,
     timeMs: now
   });
+  gameHoloScene.render(world, camera, selected, now);
 
   if (dragStart !== undefined && dragEnd !== undefined) {
     const ctx = canvas.getContext("2d")!;
@@ -623,7 +707,13 @@ const frame = (now: number): void => {
   requestAnimationFrame(frame);
 };
 
-window.addEventListener("resize", () => renderer.resize());
+window.addEventListener("resize", () => {
+  renderer.resize();
+  homeHoloScene.resize();
+  gameHoloScene.resize();
+});
 renderer.resize();
+homeHoloScene.resize();
+gameHoloScene.resize();
 updateSidebar();
 requestAnimationFrame(frame);

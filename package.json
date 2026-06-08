@@ -17,6 +17,7 @@
     "format": "prettier --write ."
   },
   "dependencies": {
+    "three": "^0.184.0",
     "ws": "^8.18.0",
     "zod": "^3.24.1"
   },

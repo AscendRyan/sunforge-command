@@ -24,7 +24,7 @@ Open the printed local URL, usually:
 http://localhost:5173
 ```
 
-The app now opens to a home screen where you can choose settings before starting a skirmish. Settings are also available in-game from the top command bar.
+The app now opens to a home screen where you can choose settings before starting a skirmish. Settings are also available in-game from the top command bar, including a detailed Manual page with controls, economy, power, combat, fog, superweapons, LAN hosting, and troubleshooting guidance.
 
 Build the production client and server:
 
@@ -63,7 +63,7 @@ Other machines on the same LAN can open `http://HOST_IP:4173` and connect to the
 
 ## Visuals
 
-The current build includes a larger 64 x 44 map, animated water and ore fields, pulsing powered structures, unit idle motion, projectile glow, tactical scanlines, a modern command HUD, a settings screen, and a generated original command-table backdrop.
+The current build includes a larger 64 x 44 map, a real Three.js animated 3D tactical layer, animated water and ore fields, pulsing powered structures, unit idle motion, projectile glow, tactical scanlines, a modern command HUD, a settings/manual screen, and a generated original command-table backdrop.
 
 ## Gameplay Loop
 
